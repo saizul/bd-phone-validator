@@ -306,9 +306,17 @@ npx bd-phone --extract chat.txt --dedupe -f local
 
 The CSV phone column is detected from the header (phone, mobile, msisdn, number...) or set with `-c name|index`. Five columns are appended: `phone_clean`, `phone_valid`, `phone_category`, `phone_operator`, `phone_error`.
 
+Semicolon and tab separated files (Excel exports in many locales use `;`) are detected from the first line, and `.tsv` files are read as tab separated. The output keeps the input's separator. Force one with `-d`:
+
+```bash
+npx bd-phone export.csv -d semicolon -o clean.csv
+npx bd-phone contacts.txt -d '|'
+```
+
 | Flag | Meaning |
 | --- | --- |
 | `-c, --column` | column name or index |
+| `-d, --delimiter` | `comma`, `semicolon`, `tab`, `pipe` or any single character (auto-detected by default) |
 | `-f, --format` | `e164` (default), `local`, `national`, `international`, `msisdn` |
 | `-o, --output` | output file (default stdout) |
 | `--dedupe` | keep only the first of each number |

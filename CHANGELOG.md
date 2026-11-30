@@ -7,6 +7,7 @@ All notable changes are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- CLI reads semicolon and tab separated files: the separator is auto-detected from the first line (`,`, `;` or tab, ignoring quoted text), `.tsv` files are read as tab separated, and `-d, --delimiter` (`comma`, `semicolon`, `tab`, `pipe` or one character) sets it explicitly. The output uses the same separator. Previously a semicolon separated export was treated as plain text and every row was reported invalid.
 - `isSameNumber(a, b, options?)` tells whether two inputs are the same number regardless of how each is written (local, `+880`, `00880`, Bangla digits, separators, lost leading zero); invalid input never matches.
 - `toSmsLink(number, body?)` builds an RFC 5724 `sms:` URI in E.164 form with an optional URL-encoded message body.
 - Contributor community files: `CODE_OF_CONDUCT.md`, issue templates and a pull request template.
