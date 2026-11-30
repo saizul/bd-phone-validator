@@ -23,6 +23,8 @@ Usage:
 
 Options:
   -c, --column <name|index>   column holding the numbers (CSV). Auto-detected by header name
+  -d, --delimiter <char>      field separator: comma, semicolon, tab, pipe or one character.
+                              Auto-detected from the first line (",", ";" or tab) when omitted
   -f, --format <style>        e164 (default), local, national, international, msisdn
   -o, --output <file>         write to a file instead of stdout
       --dedupe                drop duplicate numbers (first one wins)
@@ -51,6 +53,7 @@ export const EXTRACT_COLUMNS = ['line', 'column', 'match', 'phone_clean', 'phone
 interface Args {
   file?: string;
   column?: string;
+  delimiter?: string;
   format: FormatStyle;
   output?: string;
   dedupe: boolean;
@@ -66,6 +69,36 @@ interface Args {
 }
 
 class UsageError extends Error {}
+
+const DELIMITER_NAMES: Record<string, string> = { comma: ',', semicolon: ';', tab: '\t', pipe: '|' };
+
+function parseDelimiter(value: string): string {
+  const named = DELIMITER_NAMES[value.toLowerCase()];
+  if (named !== undefined) return named;
+  if (value === '\\t') return '\t';
+  if (value.length !== 1 || value === '"' || value === '\n' || value === '\r') {
+    throw new UsageError(`invalid delimiter "${value}" (use a single character, or comma, semicolon, tab, pipe)`);
+  }
+  return value;
+}
+
+/**
+ * Guess the field separator from the first line: the most frequent of `,`, `;`
+ * and tab outside quotes. Returns `undefined` when none appears (plain text).
+ */
+export function detectDelimiter(firstLine: string): string | undefined {
+  const counts: Record<string, number> = { ',': 0, ';': 0, '\t': 0 };
+  let quoted = false;
+  for (const ch of firstLine) {
+    if (ch === '"') quoted = !quoted;
+    else if (!quoted && ch in counts) counts[ch] = (counts[ch] as number) + 1;
+  }
+  let best: string | undefined;
+  for (const d of [',', ';', '\t']) {
+    if ((counts[d] as number) > 0 && (best === undefined || (counts[d] as number) > (counts[best] as number))) best = d;
+  }
+  return best;
+}
 
 function parseArgs(argv: readonly string[]): Args {
   const a: Args = {
@@ -108,6 +141,10 @@ function parseArgs(argv: readonly string[]): Args {
         a.format = v;
         break;
       }
+      case '-d':
+      case '--delimiter':
+        a.delimiter = parseDelimiter(need(i++, arg));
+        break;
       case '-o':
       case '--output':
         a.output = need(i++, arg);
@@ -200,7 +237,7 @@ function runExtract(text: string, args: Args): { output: string; summary: string
     }
   }
   return {
-    output: args.json ? `${JSON.stringify(objects, null, 2)}\n` : stringifyCsv(rows),
+    output: args.json ? `${JSON.stringify(objects, null, 2)}\n` : stringifyCsv(rows, args.delimiter ?? ','),
     summary: `found=${matches.length} unique=${seen.size} duplicates=${matches.length - seen.size}\n`,
   };
 }
@@ -248,8 +285,11 @@ export function runCli(argv: readonly string[], io: CliIo): number {
   }
 
   const firstLine = text.split(/\r?\n/, 1)[0] ?? '';
-  const isCsv = /\.csv$/i.test(args.file ?? '') || firstLine.includes(',');
-  let rows = parseCsv(text);
+  const byExtension = /\.tsv$/i.test(args.file ?? '') ? '\t' : undefined;
+  const delimiter = args.delimiter ?? byExtension ?? detectDelimiter(firstLine);
+  const isCsv = delimiter !== undefined || /\.csv$/i.test(args.file ?? '');
+  const sep = delimiter ?? ',';
+  let rows = parseCsv(text, sep);
   rows = rows.filter((r) => !(r.length === 1 && r[0] === ''));
 
   let header: string[] | undefined;
@@ -307,7 +347,7 @@ export function runCli(argv: readonly string[], io: CliIo): number {
     ]);
   });
 
-  const csv = args.json ? `${JSON.stringify(objects, null, 2)}\n` : stringifyCsv(out);
+  const csv = args.json ? `${JSON.stringify(objects, null, 2)}\n` : stringifyCsv(out, sep);
   try {
     if (args.output) io.writeFile(args.output, csv);
     else io.stdout(csv);

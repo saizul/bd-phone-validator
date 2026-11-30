@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { runCli } from '../src/cli';
+import { detectDelimiter, runCli } from '../src/cli';
 import type { CliIo } from '../src/cli';
 import { VERSION } from '../src/version';
 import pkg from '../package.json';
@@ -229,6 +229,86 @@ Rahim: again 01712345678 or ০১৯১২৩৪৫৬৭৮
       const t = makeIo({}, 'x');
       expect(runCli(['--extract', '-c', 'phone'], t.io)).toBe(2);
       expect(t.err()).toContain('--column cannot be used with --extract');
+    });
+  });
+  describe('delimiters', () => {
+    const SEMI = 'name;Mobile;city\nRahim;01712345678;Dhaka\nKarim;"+880 1812-345678";Sylhet\nBad;12345;Khulna\n';
+
+    it('detects the separator from the first line', () => {
+      expect(detectDelimiter('a,b,c')).toBe(',');
+      expect(detectDelimiter('a;b;c')).toBe(';');
+      expect(detectDelimiter('a\tb\tc')).toBe('\t');
+      expect(detectDelimiter('"Rahim, Dhaka";01712345678;x')).toBe(';');
+      expect(detectDelimiter('01712345678')).toBeUndefined();
+      expect(detectDelimiter('+880 1712-345678')).toBeUndefined();
+    });
+
+    it('auto-detects semicolon separated files and keeps the separator in the output', () => {
+      const t = makeIo({ 'in.csv': SEMI });
+      expect(runCli(['in.csv'], t.io)).toBe(0);
+      const lines = t.out().trim().split('\n');
+      expect(lines[0]).toBe('name;Mobile;city;phone_clean;phone_valid;phone_category;phone_operator;phone_error');
+      expect(lines[1]).toBe('Rahim;01712345678;Dhaka;+8801712345678;true;mobile;grameenphone;');
+      expect(lines[2]).toBe('Karim;+880 1812-345678;Sylhet;+8801812345678;true;mobile;robi;');
+      expect(lines[3]).toBe('Bad;12345;Khulna;;false;;;too_short');
+    });
+
+    it('auto-detects semicolon separated stdin', () => {
+      const t = makeIo({}, SEMI);
+      expect(runCli(['-f', 'local'], t.io)).toBe(0);
+      expect(t.out().split('\n')[1]).toBe('Rahim;01712345678;Dhaka;01712345678;true;mobile;grameenphone;');
+    });
+
+    it('auto-detects tab separated files', () => {
+      const t = makeIo({ 'in.tsv': 'name\tphone\nRahim\t01712345678\n' });
+      expect(runCli(['in.tsv'], t.io)).toBe(0);
+      expect(t.out().split('\n')[1]).toBe('Rahim\t01712345678\t+8801712345678\ttrue\tmobile\tgrameenphone\t');
+    });
+
+    it('uses the tab separator for .tsv files even with a single column', () => {
+      const t = makeIo({ 'in.tsv': 'phone\n01712345678\n' });
+      expect(runCli(['in.tsv'], t.io)).toBe(0);
+      expect(t.out().split('\n')[0]).toBe('phone\tphone_clean\tphone_valid\tphone_category\tphone_operator\tphone_error');
+    });
+
+    it('accepts an explicit --delimiter by name or character', () => {
+      const pipe = makeIo({}, 'name|phone\nRahim|01712345678\n');
+      expect(runCli(['-d', 'pipe'], pipe.io)).toBe(0);
+      expect(pipe.out().split('\n')[1]).toBe('Rahim|01712345678|+8801712345678|true|mobile|grameenphone|');
+
+      const semi = makeIo({}, 'name;phone,extra\nRahim;01712345678,x\n');
+      expect(runCli(['--delimiter', ';', '-c', 'phone,extra'], semi.io)).toBe(0);
+      expect(semi.out().split('\n')[1]).toBe('Rahim;01712345678,x;;false;;;invalid_characters');
+
+      const tab = makeIo({}, 'phone\n01712345678\n');
+      expect(runCli(['-d', 'tab', '-c', 'phone'], tab.io)).toBe(0);
+      expect(tab.out().split('\n')[1]).toBe('01712345678\t+8801712345678\ttrue\tmobile\tgrameenphone\t');
+    });
+
+    it('quotes fields that contain the chosen separator', () => {
+      const t = makeIo({}, 'name;phone\n"Rahim; Dhaka";01712345678\n');
+      expect(runCli([], t.io)).toBe(0);
+      expect(t.out().split('\n')[1]).toBe('"Rahim; Dhaka";01712345678;+8801712345678;true;mobile;grameenphone;');
+    });
+
+    it('uses the delimiter for --extract output', () => {
+      const t = makeIo({}, 'call 01712345678');
+      expect(runCli(['--extract', '-d', ';'], t.io)).toBe(0);
+      expect(t.out().split('\n')[0]).toBe('line;column;match;phone_clean;phone_category;phone_operator');
+    });
+
+    it('rejects invalid delimiters', () => {
+      for (const bad of ['ab', '"', '']) {
+        const t = makeIo({}, '01712345678');
+        expect(runCli(['-d', bad], t.io)).toBe(2);
+        expect(t.err()).toContain('invalid delimiter');
+      }
+    });
+
+    it('keeps one-number-per-line text as plain text', () => {
+      const t = makeIo({}, '01712345678\n+880 1812-345678\n');
+      expect(runCli([], t.io)).toBe(0);
+      expect(t.out().split('\n')[0]).toBe('input,phone_clean,phone_valid,phone_category,phone_operator,phone_error');
     });
   });
 });
